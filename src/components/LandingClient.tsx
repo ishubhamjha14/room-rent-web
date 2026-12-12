@@ -349,14 +349,13 @@ export function LandingClient({
                             id="admin-pin"
                             type="password"
                             inputMode="numeric"
-                            maxLength={8}
-                            placeholder="Enter PIN (e.g. 1234)"
+                            placeholder="Enter 8-digit Owner PIN"
                             value={pin}
                             onChange={(e) => {
                               setPin(e.target.value);
                               if (adminError) setAdminError(null);
                             }}
-                            className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-4 py-3 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-600/20"
+                            className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white pl-10 pr-4 py-3 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-600/20"
                           />
                         </div>
                       </div>
@@ -436,7 +435,7 @@ export function LandingClient({
             {mode === "local" && !initialAdminAuth && (
               <div className="mt-6 pt-5 border-t border-slate-100 text-xs text-slate-500 flex flex-wrap items-center justify-between gap-2">
                 <span>
-                  Demo PIN: <code className="font-mono font-semibold text-slate-800">1234</code>
+                  Demo PIN: <code className="font-mono font-semibold text-slate-800">11225544</code>
                 </span>
                 <span>
                   Demo Login:{" "}

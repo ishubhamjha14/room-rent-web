@@ -62,7 +62,7 @@ export async function verifyAdminCredentials(input: {
   password?: string;
 }): Promise<{ ok: boolean; identity?: string; error?: string }> {
   if (input.mode === "pin") {
-    const expectedPin = process.env.ADMIN_PIN || "1234";
+    const expectedPin = process.env.ADMIN_PIN || "11225544";
     const provided = (input.pin || "").trim();
     if (!provided) {
       return { ok: false, error: "Please enter your Owner PIN." };

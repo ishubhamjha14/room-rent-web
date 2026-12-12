@@ -33,7 +33,7 @@ npm run dev
 Open [http://localhost:3000](http://localhost:3000).
 
 - **Demo Tenant Mobiles:** `9876543210`, `9123456789`, `9988776655`, `9811223344`, `9765432109`
-- **Demo Owner PIN:** `1234`
+- **Demo Owner PIN:** `11225544`
 - **Demo Owner Email / Login ID & Password:** `TBA` / `admin123`
 
 ---
