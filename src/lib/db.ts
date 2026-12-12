@@ -553,8 +553,16 @@ export async function generateBulkMonthlyRent(input: {
 
 export async function updateRentRecordStatus(
   id: string,
-  status: RentStatus,
-  options?: { notes?: string; paid_amount?: number; payment_date?: string }
+  status?: RentStatus,
+  options?: {
+    month?: string;
+    rent_amount?: number;
+    extra_charges?: number;
+    extra_notes?: string | null;
+    notes?: string | null;
+    paid_amount?: number;
+    payment_date?: string | null;
+  }
 ): Promise<RentRecord> {
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseAdmin();
@@ -565,23 +573,37 @@ export async function updateRentRecordStatus(
       .single();
     if (fetchErr || !current) throw new Error("Rent record not found.");
 
-    const totalExpected = Number(current.rent_amount) + Number(current.extra_charges || 0);
+    const nextStatus = status ?? (current.status as RentStatus);
+    const nextRent =
+      options?.rent_amount !== undefined ? Number(options.rent_amount) : Number(current.rent_amount);
+    const nextExtra =
+      options?.extra_charges !== undefined
+        ? Number(options.extra_charges)
+        : Number(current.extra_charges || 0);
+    const totalExpected = nextRent + nextExtra;
+
     const nextPaid =
       options?.paid_amount !== undefined
         ? Number(options.paid_amount)
-        : status === "Paid / Verified" && Number(current.paid_amount) === 0
+        : nextStatus === "Paid / Verified" && Number(current.paid_amount) === 0
         ? totalExpected
         : Number(current.paid_amount);
 
     const nextDate =
-      options?.payment_date ||
-      current.payment_date ||
-      (status === "Paid / Verified" ? new Date().toISOString().slice(0, 10) : null);
+      options?.payment_date !== undefined
+        ? options.payment_date
+        : current.payment_date ||
+          (nextStatus === "Paid / Verified" ? new Date().toISOString().slice(0, 10) : null);
 
     const { data, error } = await supabase
       .from("rent_records")
       .update({
-        status,
+        status: nextStatus,
+        month: options?.month ?? current.month,
+        rent_amount: nextRent,
+        extra_charges: nextExtra,
+        extra_notes:
+          options?.extra_notes !== undefined ? options.extra_notes : current.extra_notes,
         paid_amount: nextPaid,
         payment_date: nextDate,
         notes: options?.notes !== undefined ? options.notes : current.notes,
@@ -598,22 +620,36 @@ export async function updateRentRecordStatus(
     const idx = db.rent_records.findIndex((r) => r.id === id);
     if (idx === -1) throw new Error("Rent record not found.");
     const current = db.rent_records[idx];
-    const totalExpected = Number(current.rent_amount) + Number(current.extra_charges || 0);
+    const nextStatus = status ?? current.status;
+    const nextRent =
+      options?.rent_amount !== undefined ? Number(options.rent_amount) : Number(current.rent_amount);
+    const nextExtra =
+      options?.extra_charges !== undefined
+        ? Number(options.extra_charges)
+        : Number(current.extra_charges || 0);
+    const totalExpected = nextRent + nextExtra;
+
     const nextPaid =
       options?.paid_amount !== undefined
         ? Number(options.paid_amount)
-        : status === "Paid / Verified" && Number(current.paid_amount) === 0
+        : nextStatus === "Paid / Verified" && Number(current.paid_amount) === 0
         ? totalExpected
         : Number(current.paid_amount);
 
     const nextDate =
-      options?.payment_date ||
-      current.payment_date ||
-      (status === "Paid / Verified" ? new Date().toISOString().slice(0, 10) : null);
+      options?.payment_date !== undefined
+        ? options.payment_date
+        : current.payment_date ||
+          (nextStatus === "Paid / Verified" ? new Date().toISOString().slice(0, 10) : null);
 
     const updated: RentRecord = {
       ...current,
-      status,
+      status: nextStatus,
+      month: options?.month ?? current.month,
+      rent_amount: nextRent,
+      extra_charges: nextExtra,
+      extra_notes:
+        options?.extra_notes !== undefined ? options.extra_notes : current.extra_notes,
       paid_amount: nextPaid,
       payment_date: nextDate,
       notes: options?.notes !== undefined ? options.notes : current.notes,

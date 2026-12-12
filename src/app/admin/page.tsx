@@ -14,7 +14,7 @@ import type { DashboardSummary, RentRecordWithTenant, Tenant } from "@/types";
 export const dynamic = "force-dynamic";
 
 export default async function AdminPage(props: {
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; tenant?: string }>;
 }) {
   const session = await isAdminAuthenticated();
   if (!session.authenticated) {
@@ -27,6 +27,7 @@ export default async function AdminPage(props: {
     rawTab === "tenants" || rawTab === "ledger" || rawTab === "settings"
       ? rawTab
       : "payments";
+  const initialTenantId = sp?.tenant || null;
 
   const schemaStatus = await checkSupabaseSchemaReady();
 
@@ -71,6 +72,7 @@ export default async function AdminPage(props: {
       mode={getStorageMode()}
       identity={session.identity}
       initialTab={initialTab}
+      initialTenantId={initialTenantId}
       schemaError={schemaStatus.ready ? undefined : schemaStatus.error}
     />
   );

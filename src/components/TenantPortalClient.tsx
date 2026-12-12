@@ -136,14 +136,20 @@ export function TenantPortalClient({
     router.push("/");
   }, [modalImage, closeScreenshotModal, router]);
 
-  const dueBalance = useMemo(() => {
-    return records
-      .filter((r) => r.status === "Due" || r.status === "Rejected")
-      .reduce((sum, r) => {
-        const expected = Number(r.rent_amount) + Number(r.extra_charges || 0);
-        return sum + Math.max(0, expected - Number(r.paid_amount || 0));
-      }, 0);
+  const dueRecords = useMemo(() => {
+    return records.filter((r) => {
+      if (r.status !== "Due" && r.status !== "Rejected") return false;
+      const expected = Number(r.rent_amount) + Number(r.extra_charges || 0);
+      return expected - Number(r.paid_amount || 0) > 0;
+    });
   }, [records]);
+
+  const dueBalance = useMemo(() => {
+    return dueRecords.reduce((sum, r) => {
+      const expected = Number(r.rent_amount) + Number(r.extra_charges || 0);
+      return sum + Math.max(0, expected - Number(r.paid_amount || 0));
+    }, 0);
+  }, [dueRecords]);
 
   const handleMonthChange = (newMonth: string) => {
     setSelectedMonth(newMonth);
@@ -246,7 +252,11 @@ export function TenantPortalClient({
   const quickPayRecord = (rec: RentRecordWithTenant) => {
     setSelectedMonth(rec.month);
     const total = Number(rec.rent_amount) + Number(rec.extra_charges || 0);
-    setAmountPaid(String(total));
+    const remaining = Math.max(0, total - Number(rec.paid_amount || 0));
+    setAmountPaid(String(remaining > 0 ? remaining : total));
+    if (rec.notes || rec.extra_notes) {
+      setNotes(rec.notes || rec.extra_notes || "");
+    }
     if (window.history.state?.__rentTenant?.view !== "pay") {
       window.history.pushState(
         { __rentTenant: { view: "pay" } },
@@ -367,6 +377,73 @@ export function TenantPortalClient({
             </div>
           </div>
         </section>
+
+        {/* Pending Due Summary Banner */}
+        {dueBalance > 0 && (
+          <section className="rounded-2xl border border-rose-200 bg-rose-50/80 p-4 sm:p-5 shadow-xs space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-700">
+                  <AlertCircle className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-rose-700">
+                    Total Pending Due
+                  </p>
+                  <p className="text-xl sm:text-2xl font-extrabold text-rose-800">
+                    {formatINR(dueBalance)}
+                  </p>
+                  <p className="text-xs text-rose-700 mt-0.5">
+                    Please pay the due amount using the UPI QR code below and upload your
+                    payment screenshot.
+                  </p>
+                </div>
+              </div>
+              {dueRecords.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAmountPaid(String(dueBalance));
+                    document
+                      .getElementById("submit-payment-form")
+                      ?.scrollIntoView({ behavior: "smooth" });
+                  }}
+                  className="min-h-[44px] shrink-0 rounded-xl bg-rose-600 px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-rose-700 transition-colors cursor-pointer"
+                >
+                  Pay Full {formatINR(dueBalance)}
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {dueRecords.map((rec) => {
+                const expected = Number(rec.rent_amount) + Number(rec.extra_charges || 0);
+                const remaining = Math.max(0, expected - Number(rec.paid_amount || 0));
+                const reason = rec.notes || rec.extra_notes || "Monthly Rent";
+                return (
+                  <div
+                    key={rec.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-white px-3.5 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                        {formatMonthLabel(rec.month)}
+                      </p>
+                      <p className="text-xs text-slate-500 truncate">{reason}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => quickPayRecord(rec)}
+                      className="min-h-[40px] shrink-0 rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
+                    >
+                      Pay {formatINR(remaining)}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Payment Section: QR Code + Submit Rent Payment Form */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">

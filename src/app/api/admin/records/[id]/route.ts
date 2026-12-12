@@ -22,16 +22,40 @@ export async function PATCH(
   try {
     const { id } = await context.params;
     const body = await req.json();
-    const status = body.status as RentStatus;
+    const status = body.status as RentStatus | undefined;
 
-    if (!ALLOWED_STATUSES.includes(status)) {
+    if (status !== undefined && !ALLOWED_STATUSES.includes(status)) {
       return NextResponse.json({ error: "Invalid rent status." }, { status: 400 });
     }
 
+    if (body.month !== undefined && !/^\d{4}-\d{2}$/.test(String(body.month))) {
+      return NextResponse.json({ error: "Invalid month format." }, { status: 400 });
+    }
+
     const record = await updateRentRecordStatus(id, status, {
-      notes: typeof body.notes === "string" ? body.notes.trim() : undefined,
+      month: typeof body.month === "string" ? body.month.trim() : undefined,
+      rent_amount: body.rent_amount !== undefined ? Number(body.rent_amount) : undefined,
+      extra_charges:
+        body.extra_charges !== undefined ? Number(body.extra_charges) : undefined,
+      extra_notes:
+        body.extra_notes !== undefined
+          ? body.extra_notes === null
+            ? null
+            : String(body.extra_notes).trim()
+          : undefined,
+      notes:
+        body.notes !== undefined
+          ? body.notes === null
+            ? null
+            : String(body.notes).trim()
+          : undefined,
       paid_amount: body.paid_amount !== undefined ? Number(body.paid_amount) : undefined,
-      payment_date: typeof body.payment_date === "string" ? body.payment_date : undefined,
+      payment_date:
+        body.payment_date !== undefined
+          ? body.payment_date === null
+            ? null
+            : String(body.payment_date)
+          : undefined,
     });
 
     return NextResponse.json({ record });

@@ -24,6 +24,7 @@ import {
   Receipt,
   Image as ImageIcon,
   Home,
+  ChevronRight,
 } from "lucide-react";
 import {
   formatDateDisplay,
@@ -34,7 +35,12 @@ import {
 import { StatusBadge } from "./StatusBadge";
 import { ImageModal } from "./ImageModal";
 import { useToast } from "./ToastProvider";
-import { DeleteConfirmModal, TenantFormModal } from "./admin/AdminModals";
+import {
+  DeleteConfirmModal,
+  DueFormModal,
+  TenantFormModal,
+} from "./admin/AdminModals";
+import { AdminTenantProfile } from "./admin/AdminTenantProfile";
 import { LedgerForms } from "./admin/LedgerForms";
 import { QrSettingsPanel } from "./admin/QrSettingsPanel";
 import type {
@@ -53,6 +59,7 @@ interface AdminDashboardClientProps {
   mode: "supabase" | "local";
   identity?: string;
   initialTab?: ActiveTab;
+  initialTenantId?: string | null;
   schemaError?: string;
 }
 
@@ -67,6 +74,7 @@ export function AdminDashboardClient({
   mode,
   identity,
   initialTab = "payments",
+  initialTenantId = null,
   schemaError,
 }: AdminDashboardClientProps) {
   const router = useRouter();
@@ -77,7 +85,10 @@ export function AdminDashboardClient({
   const [records, setRecords] = useState<RentRecordWithTenant[]>(initialRecords);
   const [settings, setSettings] = useState<AppSettings>(initialSettings);
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>(initialTab);
+  const [activeTab, setActiveTab] = useState<ActiveTab>(
+    initialTenantId ? "tenants" : initialTab
+  );
+  const [selectedTenantId, setSelectedTenantId] = useState<string | null>(initialTenantId);
 
   // Payment Filters
   const [searchQuery, setSearchQuery] = useState("");
@@ -85,11 +96,13 @@ export function AdminDashboardClient({
   const [roomFilter, setRoomFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
 
-  // Tenant CRUD Modals
+  // Tenant CRUD & Due Modals
   const [tenantModalOpen, setTenantModalOpen] = useState(false);
   const [editingTenant, setEditingTenant] = useState<Tenant | null>(null);
   const [deletingTenant, setDeletingTenant] = useState<Tenant | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const [dueModalOpen, setDueModalOpen] = useState(false);
+  const [editingDueRecord, setEditingDueRecord] = useState<RentRecordWithTenant | null>(null);
 
   // Verification / Image Modal
   const [inspectRecord, setInspectRecord] = useState<RentRecordWithTenant | null>(null);
@@ -98,15 +111,26 @@ export function AdminDashboardClient({
   useEffect(() => {
     const handlePopState = (event: PopStateEvent) => {
       const state = event.state?.__rentAdmin as
-        | { tab?: ActiveTab; modal?: string | null; statusFilter?: string }
+        | {
+            tab?: ActiveTab;
+            tenantId?: string | null;
+            modal?: string | null;
+            statusFilter?: string;
+          }
         | undefined;
       const params = new URLSearchParams(window.location.search);
       const urlTab = params.get("tab") as ActiveTab | null;
+      const urlTenant = params.get("tenant");
+
+      const nextTenantId = state !== undefined ? state.tenantId ?? null : urlTenant;
       const nextTab =
-        state?.tab || (urlTab && VALID_TABS.includes(urlTab) ? urlTab : initialTab);
+        state?.tab ||
+        (urlTab && VALID_TABS.includes(urlTab) ? urlTab : nextTenantId ? "tenants" : initialTab);
       const nextModal = state?.modal ?? null;
 
       setActiveTab(nextTab);
+      setSelectedTenantId(nextTenantId);
+
       if (state?.statusFilter !== undefined) {
         setStatusFilter(state.statusFilter);
       } else if (!state) {
@@ -116,6 +140,10 @@ export function AdminDashboardClient({
       if (nextModal !== "tenant-form") setTenantModalOpen(false);
       if (nextModal !== "delete-tenant") setDeletingTenant(null);
       if (nextModal !== "screenshot") setInspectRecord(null);
+      if (nextModal !== "due-form") {
+        setDueModalOpen(false);
+        setEditingDueRecord(null);
+      }
     };
 
     window.addEventListener("popstate", handlePopState);
@@ -123,9 +151,21 @@ export function AdminDashboardClient({
   }, [initialTab]);
 
   const pushAdminHistory = useCallback(
-    (nextTab: ActiveTab, nextModal: string | null = null, nextStatus?: string) => {
+    (
+      nextTab: ActiveTab,
+      nextModal: string | null = null,
+      nextStatus?: string,
+      nextTenantId?: string | null
+    ) => {
+      const resolvedTenantId =
+        nextTenantId !== undefined ? nextTenantId : selectedTenantId;
       const url = new URL(window.location.href);
       url.searchParams.set("tab", nextTab);
+      if (resolvedTenantId && nextTab === "tenants") {
+        url.searchParams.set("tenant", resolvedTenantId);
+      } else {
+        url.searchParams.delete("tenant");
+      }
       if (nextModal) url.searchParams.set("modal", nextModal);
       else url.searchParams.delete("modal");
 
@@ -133,6 +173,7 @@ export function AdminDashboardClient({
         {
           __rentAdmin: {
             tab: nextTab,
+            tenantId: nextTab === "tenants" ? resolvedTenantId : null,
             modal: nextModal,
             statusFilter: nextStatus ?? statusFilter,
           },
@@ -141,19 +182,42 @@ export function AdminDashboardClient({
         `${url.pathname}${url.search}`
       );
     },
-    [statusFilter]
+    [selectedTenantId, statusFilter]
   );
 
   const navigateTab = useCallback(
     (nextTab: ActiveTab, nextStatus?: string) => {
       const statusChanged = nextStatus !== undefined && nextStatus !== statusFilter;
-      if (nextTab === activeTab && !statusChanged) return;
+      const clearingTenant = nextTab === "tenants" && selectedTenantId !== null;
+      if (nextTab === activeTab && !statusChanged && !clearingTenant) return;
       setActiveTab(nextTab);
+      setSelectedTenantId(null);
       if (nextStatus !== undefined) setStatusFilter(nextStatus);
-      pushAdminHistory(nextTab, null, nextStatus);
+      pushAdminHistory(nextTab, null, nextStatus, null);
     },
-    [activeTab, statusFilter, pushAdminHistory]
+    [activeTab, statusFilter, selectedTenantId, pushAdminHistory]
   );
+
+  const openTenantProfile = useCallback(
+    (tenant: Tenant) => {
+      setActiveTab("tenants");
+      setSelectedTenantId(tenant.id);
+      pushAdminHistory("tenants", null, undefined, tenant.id);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    [pushAdminHistory]
+  );
+
+  const closeTenantProfile = useCallback(() => {
+    if (window.history.state?.__rentAdmin?.tenantId) {
+      window.history.back();
+    } else {
+      setSelectedTenantId(null);
+      const url = new URL(window.location.href);
+      url.searchParams.delete("tenant");
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
+    }
+  }, []);
 
   const openTenantModal = useCallback(
     (tenant: Tenant | null) => {
@@ -204,7 +268,29 @@ export function AdminDashboardClient({
     }
   }, []);
 
+  const openDueModal = useCallback(
+    (rec: RentRecordWithTenant | null) => {
+      setEditingDueRecord(rec);
+      setDueModalOpen(true);
+      pushAdminHistory(activeTab, "due-form");
+    },
+    [activeTab, pushAdminHistory]
+  );
+
+  const closeDueModal = useCallback(() => {
+    if (window.history.state?.__rentAdmin?.modal === "due-form") {
+      window.history.back();
+    } else {
+      setDueModalOpen(false);
+      setEditingDueRecord(null);
+    }
+  }, []);
+
   const handleHeaderBack = useCallback(() => {
+    if (dueModalOpen) {
+      closeDueModal();
+      return;
+    }
     if (tenantModalOpen) {
       closeTenantModal();
       return;
@@ -217,18 +303,26 @@ export function AdminDashboardClient({
       closeInspectModal();
       return;
     }
+    if (selectedTenantId) {
+      closeTenantProfile();
+      return;
+    }
     if (window.history.state?.__rentAdmin) {
       window.history.back();
       return;
     }
     router.push("/");
   }, [
+    dueModalOpen,
     tenantModalOpen,
     deletingTenant,
     inspectRecord,
+    selectedTenantId,
+    closeDueModal,
     closeTenantModal,
     closeDeleteModal,
     closeInspectModal,
+    closeTenantProfile,
     router,
   ]);
 
@@ -357,6 +451,28 @@ export function AdminDashboardClient({
         t.room_number.toLowerCase().includes(q)
     );
   }, [tenants, searchQuery]);
+
+  const dueByTenantId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of records) {
+      if (r.status === "Due" || r.status === "Rejected") {
+        const expected = Number(r.rent_amount) + Number(r.extra_charges || 0);
+        const remaining = Math.max(0, expected - Number(r.paid_amount || 0));
+        map.set(r.tenant_id, (map.get(r.tenant_id) || 0) + remaining);
+      }
+    }
+    return map;
+  }, [records]);
+
+  const selectedTenant = useMemo(() => {
+    if (!selectedTenantId) return null;
+    return tenants.find((t) => t.id === selectedTenantId) || null;
+  }, [tenants, selectedTenantId]);
+
+  const selectedTenantRecords = useMemo(() => {
+    if (!selectedTenant) return [];
+    return records.filter((r) => r.tenant_id === selectedTenant.id);
+  }, [records, selectedTenant]);
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col overflow-x-hidden">
@@ -938,8 +1054,23 @@ export function AdminDashboardClient({
           </section>
         )}
 
-        {/* TAB 2: TENANT MANAGEMENT (CRUD) */}
-        {activeTab === "tenants" && (
+        {/* TAB 2: TENANT MANAGEMENT (CRUD & DEDICATED TENANT PROFILE) */}
+        {activeTab === "tenants" && selectedTenant && (
+          <AdminTenantProfile
+            tenant={selectedTenant}
+            records={selectedTenantRecords}
+            actionBusyId={actionBusyId}
+            onBack={closeTenantProfile}
+            onEditTenant={(t) => openTenantModal(t)}
+            onAddDue={() => openDueModal(null)}
+            onEditRecord={(rec) => openDueModal(rec)}
+            onUpdateStatus={handleUpdateRecordStatus}
+            onDeleteRecord={handleDeleteRecord}
+            onInspectRecord={openInspectModal}
+          />
+        )}
+
+        {activeTab === "tenants" && !selectedTenant && (
           <section className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
             <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -947,8 +1078,7 @@ export function AdminDashboardClient({
                   Tenant Directory &amp; Rooms
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Add, edit, or remove tenants. Tenants log in directly with their 10-digit
-                  mobile number.
+                  Tap any tenant to open their full profile and add or manage due amounts.
                 </p>
               </div>
 
@@ -989,110 +1119,171 @@ export function AdminDashboardClient({
                         <th className="py-3.5 px-4">Tenant Name</th>
                         <th className="py-3.5 px-4">Mobile Number</th>
                         <th className="py-3.5 px-4">Monthly Rent</th>
-                        <th className="py-3.5 px-4">Move-in Date</th>
+                        <th className="py-3.5 px-4">Current Due</th>
                         <th className="py-3.5 px-6 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-sm">
-                      {filteredTenants.map((t) => (
-                        <tr key={t.id} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="py-4 px-6">
-                            <span className="inline-flex items-center rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700">
-                              Room {t.room_number}
-                            </span>
-                          </td>
-                          <td className="py-4 px-4 font-semibold text-slate-900">{t.name}</td>
-                          <td className="py-4 px-4 font-mono text-xs text-slate-700">
-                            {formatMobileDisplay(t.mobile)}
-                          </td>
-                          <td className="py-4 px-4 font-semibold text-slate-900">
-                            {formatINR(t.monthly_rent)}
-                          </td>
-                          <td className="py-4 px-4 text-slate-600">
-                            {formatDateDisplay(t.joining_date)}
-                          </td>
-                          <td className="py-4 px-6 text-right">
-                            <div className="inline-flex items-center gap-1.5">
-                              <Link
-                                href={`/tenant/${t.mobile}`}
-                                target="_blank"
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                                Portal
-                              </Link>
-                              <button
-                                type="button"
-                                onClick={() => openTenantModal(t)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 cursor-pointer"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => openDeleteModal(t)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
+                      {filteredTenants.map((t) => {
+                        const tenantDue = dueByTenantId.get(t.id) || 0;
+                        return (
+                          <tr
+                            key={t.id}
+                            onClick={() => openTenantProfile(t)}
+                            className="hover:bg-indigo-50/40 transition-colors cursor-pointer"
+                          >
+                            <td className="py-4 px-6">
+                              <span className="inline-flex items-center rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700">
+                                Room {t.room_number}
+                              </span>
+                            </td>
+                            <td className="py-4 px-4">
+                              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 hover:text-indigo-700">
+                                {t.name}
+                                <ChevronRight className="w-4 h-4 text-slate-400" />
+                              </span>
+                            </td>
+                            <td className="py-4 px-4 font-mono text-xs text-slate-700">
+                              {formatMobileDisplay(t.mobile)}
+                            </td>
+                            <td className="py-4 px-4 font-semibold text-slate-900">
+                              {formatINR(t.monthly_rent)}
+                            </td>
+                            <td className="py-4 px-4">
+                              {tenantDue > 0 ? (
+                                <span className="inline-flex items-center rounded-full bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700 ring-1 ring-rose-600/20">
+                                  {formatINR(tenantDue)} Due
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-600/20">
+                                  ₹0
+                                </span>
+                              )}
+                            </td>
+                            <td
+                              className="py-4 px-6 text-right"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openTenantProfile(t)}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                                >
+                                  Profile / Due
+                                </button>
+                                <Link
+                                  href={`/tenant/${t.mobile}`}
+                                  target="_blank"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                  Portal
+                                </Link>
+                                <button
+                                  type="button"
+                                  onClick={() => openTenantModal(t)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openDeleteModal(t)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
 
                 {/* Mobile Cards */}
                 <div className="md:hidden divide-y divide-slate-100">
-                  {filteredTenants.map((t) => (
-                    <div key={t.id} className="p-4 space-y-3">
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <span className="inline-flex rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-700 mb-1">
-                            Room {t.room_number}
-                          </span>
-                          <p className="text-sm font-bold text-slate-900">{t.name}</p>
-                          <p className="text-xs text-slate-600">
-                            {formatMobileDisplay(t.mobile)}
-                          </p>
+                  {filteredTenants.map((t) => {
+                    const tenantDue = dueByTenantId.get(t.id) || 0;
+                    return (
+                      <div
+                        key={t.id}
+                        onClick={() => openTenantProfile(t)}
+                        className="p-4 space-y-3 active:bg-slate-50 transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                              <span className="inline-flex rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-700">
+                                Room {t.room_number}
+                              </span>
+                              {tenantDue > 0 ? (
+                                <span className="inline-flex rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700">
+                                  {formatINR(tenantDue)} Due
+                                </span>
+                              ) : (
+                                <span className="inline-flex rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                                  Cleared
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-sm font-bold text-slate-900 flex items-center gap-1">
+                              {t.name}
+                              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                            </p>
+                            <p className="text-xs text-slate-600">
+                              {formatMobileDisplay(t.mobile)}
+                            </p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <p className="text-sm font-extrabold text-slate-900">
+                              {formatINR(t.monthly_rent)}
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              Joined {formatDateDisplay(t.joining_date)}
+                            </p>
+                          </div>
                         </div>
-                        <div className="text-right">
-                          <p className="text-sm font-extrabold text-slate-900">
-                            {formatINR(t.monthly_rent)}
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            Joined {formatDateDisplay(t.joining_date)}
-                          </p>
-                        </div>
-                      </div>
 
-                      <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                        <Link
-                          href={`/tenant/${t.mobile}`}
-                          target="_blank"
-                          className="min-h-[44px] inline-flex items-center justify-center rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700"
+                        <div
+                          className="flex flex-wrap items-center justify-end gap-2 pt-1"
+                          onClick={(e) => e.stopPropagation()}
                         >
-                          Open Portal
-                        </Link>
-                        <button
-                          type="button"
-                          onClick={() => openTenantModal(t)}
-                          className="min-h-[44px] inline-flex items-center justify-center rounded-xl bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 cursor-pointer"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openDeleteModal(t)}
-                          className="min-h-[44px] inline-flex items-center justify-center rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 cursor-pointer"
-                        >
-                          Delete
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => openTenantProfile(t)}
+                            className="min-h-[44px] inline-flex items-center justify-center rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer"
+                          >
+                            Manage Due
+                          </button>
+                          <Link
+                            href={`/tenant/${t.mobile}`}
+                            target="_blank"
+                            className="min-h-[44px] inline-flex items-center justify-center rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700"
+                          >
+                            Portal
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => openTenantModal(t)}
+                            className="min-h-[44px] inline-flex items-center justify-center rounded-xl bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openDeleteModal(t)}
+                            className="min-h-[44px] inline-flex items-center justify-center rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </>
             )}
@@ -1121,6 +1312,18 @@ export function AdminDashboardClient({
           isOpen={tenantModalOpen}
           editingTenant={editingTenant}
           onClose={closeTenantModal}
+          onSaved={refreshAll}
+          showToast={showToast}
+        />
+      )}
+
+      {dueModalOpen && selectedTenant && (
+        <DueFormModal
+          key={editingDueRecord?.id || "new-due"}
+          isOpen={dueModalOpen}
+          tenant={selectedTenant}
+          editingRecord={editingDueRecord}
+          onClose={closeDueModal}
           onSaved={refreshAll}
           showToast={showToast}
         />
