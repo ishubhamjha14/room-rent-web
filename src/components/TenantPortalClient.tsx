@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Building2,
@@ -43,6 +44,7 @@ export function TenantPortalClient({
   initialRecords,
   settings,
 }: TenantPortalClientProps) {
+  const router = useRouter();
   const { showToast } = useToast();
   const [records, setRecords] = useState<RentRecordWithTenant[]>(initialRecords);
 
@@ -84,6 +86,55 @@ export function TenantPortalClient({
     title: string;
     subtitle: string;
   } | null>(null);
+
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      const state = event.state?.__rentTenant;
+      if (!state || state.modal !== "screenshot") {
+        setModalImage(null);
+      }
+      if (state?.view === "pay") {
+        document.getElementById("submit-payment-form")?.scrollIntoView({ behavior: "smooth" });
+      } else if (!state) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  const openScreenshotModal = useCallback(
+    (payload: { url: string; title: string; subtitle: string }) => {
+      setModalImage(payload);
+      window.history.pushState(
+        { __rentTenant: { modal: "screenshot" } },
+        "",
+        `${window.location.pathname}?modal=screenshot`
+      );
+    },
+    []
+  );
+
+  const closeScreenshotModal = useCallback(() => {
+    if (window.history.state?.__rentTenant?.modal === "screenshot") {
+      window.history.back();
+    } else {
+      setModalImage(null);
+    }
+  }, []);
+
+  const handleHeaderBack = useCallback(() => {
+    if (modalImage) {
+      closeScreenshotModal();
+      return;
+    }
+    if (window.history.state?.__rentTenant) {
+      window.history.back();
+      return;
+    }
+    router.push("/");
+  }, [modalImage, closeScreenshotModal, router]);
 
   const dueBalance = useMemo(() => {
     return records
@@ -196,6 +247,13 @@ export function TenantPortalClient({
     setSelectedMonth(rec.month);
     const total = Number(rec.rent_amount) + Number(rec.extra_charges || 0);
     setAmountPaid(String(total));
+    if (window.history.state?.__rentTenant?.view !== "pay") {
+      window.history.pushState(
+        { __rentTenant: { view: "pay" } },
+        "",
+        `${window.location.pathname}?view=pay`
+      );
+    }
     document.getElementById("submit-payment-form")?.scrollIntoView({ behavior: "smooth" });
   };
 
@@ -204,7 +262,16 @@ export function TenantPortalClient({
       {/* Top Navbar */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur-md">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 min-h-16 py-2 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={handleHeaderBack}
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shrink-0 cursor-pointer"
+              aria-label="Go back"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back</span>
+            </button>
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white">
               <Building2 className="w-5 h-5" />
             </div>
@@ -218,9 +285,8 @@ export function TenantPortalClient({
 
           <Link
             href="/"
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shrink-0"
+            className="hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shrink-0"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
             Switch Number
           </Link>
         </div>
@@ -563,7 +629,7 @@ export function TenantPortalClient({
                               <button
                                 type="button"
                                 onClick={() =>
-                                  setModalImage({
+                                  openScreenshotModal({
                                     url: rec.screenshot_url!,
                                     title: `${formatMonthLabel(rec.month)} Payment`,
                                     subtitle: `${tenant.name} • Room ${tenant.room_number} • ${formatINR(
@@ -661,7 +727,7 @@ export function TenantPortalClient({
                           <button
                             type="button"
                             onClick={() =>
-                              setModalImage({
+                              openScreenshotModal({
                                 url: rec.screenshot_url!,
                                 title: `${formatMonthLabel(rec.month)} Payment`,
                                 subtitle: `${tenant.name} • Room ${tenant.room_number}`,
@@ -705,7 +771,7 @@ export function TenantPortalClient({
         imageUrl={modalImage?.url || null}
         title={modalImage?.title}
         subtitle={modalImage?.subtitle}
-        onClose={() => setModalImage(null)}
+        onClose={closeScreenshotModal}
       />
     </div>
   );

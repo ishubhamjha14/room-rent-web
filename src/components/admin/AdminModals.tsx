@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { X, UserPlus, Save, Trash2 } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { X, UserPlus, Save, Trash2, ArrowLeft } from "lucide-react";
 import { getTodayDate, normalizeMobile } from "@/lib/format";
 import type { Tenant } from "@/types";
 
@@ -30,6 +30,15 @@ export function TenantFormModal({
     editingTenant?.joining_date || getTodayDate()
   );
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -84,17 +93,25 @@ export function TenantFormModal({
         className="w-[95vw] max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-slate-100 px-4 sm:px-5 py-3.5 sticky top-0 bg-white z-10">
-          <div className="flex items-center gap-2">
-            <UserPlus className="w-5 h-5 text-indigo-600" />
-            <h3 className="text-base font-bold text-slate-900">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-3 sm:px-5 py-3 sticky top-0 bg-white z-10">
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back
+          </button>
+          <div className="flex items-center gap-2 min-w-0">
+            <UserPlus className="w-4 h-4 text-indigo-600 shrink-0" />
+            <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">
               {editingTenant ? "Edit Tenant" : "Add New Tenant"}
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
             aria-label="Close modal"
           >
             <X className="w-5 h-5" />
@@ -220,6 +237,15 @@ export function DeleteConfirmModal({
   onConfirm,
   loading,
 }: DeleteConfirmModalProps) {
+  useEffect(() => {
+    if (!tenant) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [tenant, onClose]);
+
   if (!tenant) return null;
 
   return (
@@ -231,8 +257,18 @@ export function DeleteConfirmModal({
         className="w-[95vw] max-w-sm max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex h-11 w-11 items-center justify-center rounded-full bg-rose-50 text-rose-600 mb-3">
-          <Trash2 className="w-5 h-5" />
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-rose-50 text-rose-600">
+            <Trash2 className="w-5 h-5" />
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back
+          </button>
         </div>
         <h3 className="text-base font-bold text-slate-900">Delete Tenant?</h3>
         <p className="mt-1.5 text-sm text-slate-600">

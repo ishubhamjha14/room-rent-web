@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowLeft,
   Building2,
   Users,
   IndianRupee,
@@ -51,10 +52,12 @@ interface AdminDashboardClientProps {
   initialSettings: AppSettings;
   mode: "supabase" | "local";
   identity?: string;
+  initialTab?: ActiveTab;
   schemaError?: string;
 }
 
 type ActiveTab = "payments" | "tenants" | "ledger" | "settings";
+const VALID_TABS: ActiveTab[] = ["payments", "tenants", "ledger", "settings"];
 
 export function AdminDashboardClient({
   initialSummary,
@@ -63,6 +66,7 @@ export function AdminDashboardClient({
   initialSettings,
   mode,
   identity,
+  initialTab = "payments",
   schemaError,
 }: AdminDashboardClientProps) {
   const router = useRouter();
@@ -73,7 +77,7 @@ export function AdminDashboardClient({
   const [records, setRecords] = useState<RentRecordWithTenant[]>(initialRecords);
   const [settings, setSettings] = useState<AppSettings>(initialSettings);
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>("payments");
+  const [activeTab, setActiveTab] = useState<ActiveTab>(initialTab);
 
   // Payment Filters
   const [searchQuery, setSearchQuery] = useState("");
@@ -90,6 +94,143 @@ export function AdminDashboardClient({
   // Verification / Image Modal
   const [inspectRecord, setInspectRecord] = useState<RentRecordWithTenant | null>(null);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      const state = event.state?.__rentAdmin as
+        | { tab?: ActiveTab; modal?: string | null; statusFilter?: string }
+        | undefined;
+      const params = new URLSearchParams(window.location.search);
+      const urlTab = params.get("tab") as ActiveTab | null;
+      const nextTab =
+        state?.tab || (urlTab && VALID_TABS.includes(urlTab) ? urlTab : initialTab);
+      const nextModal = state?.modal ?? null;
+
+      setActiveTab(nextTab);
+      if (state?.statusFilter !== undefined) {
+        setStatusFilter(state.statusFilter);
+      } else if (!state) {
+        setStatusFilter("ALL");
+      }
+
+      if (nextModal !== "tenant-form") setTenantModalOpen(false);
+      if (nextModal !== "delete-tenant") setDeletingTenant(null);
+      if (nextModal !== "screenshot") setInspectRecord(null);
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [initialTab]);
+
+  const pushAdminHistory = useCallback(
+    (nextTab: ActiveTab, nextModal: string | null = null, nextStatus?: string) => {
+      const url = new URL(window.location.href);
+      url.searchParams.set("tab", nextTab);
+      if (nextModal) url.searchParams.set("modal", nextModal);
+      else url.searchParams.delete("modal");
+
+      window.history.pushState(
+        {
+          __rentAdmin: {
+            tab: nextTab,
+            modal: nextModal,
+            statusFilter: nextStatus ?? statusFilter,
+          },
+        },
+        "",
+        `${url.pathname}${url.search}`
+      );
+    },
+    [statusFilter]
+  );
+
+  const navigateTab = useCallback(
+    (nextTab: ActiveTab, nextStatus?: string) => {
+      const statusChanged = nextStatus !== undefined && nextStatus !== statusFilter;
+      if (nextTab === activeTab && !statusChanged) return;
+      setActiveTab(nextTab);
+      if (nextStatus !== undefined) setStatusFilter(nextStatus);
+      pushAdminHistory(nextTab, null, nextStatus);
+    },
+    [activeTab, statusFilter, pushAdminHistory]
+  );
+
+  const openTenantModal = useCallback(
+    (tenant: Tenant | null) => {
+      setEditingTenant(tenant);
+      setTenantModalOpen(true);
+      pushAdminHistory(activeTab, "tenant-form");
+    },
+    [activeTab, pushAdminHistory]
+  );
+
+  const closeTenantModal = useCallback(() => {
+    if (window.history.state?.__rentAdmin?.modal === "tenant-form") {
+      window.history.back();
+    } else {
+      setTenantModalOpen(false);
+    }
+  }, []);
+
+  const openDeleteModal = useCallback(
+    (tenant: Tenant) => {
+      setDeletingTenant(tenant);
+      pushAdminHistory(activeTab, "delete-tenant");
+    },
+    [activeTab, pushAdminHistory]
+  );
+
+  const closeDeleteModal = useCallback(() => {
+    if (window.history.state?.__rentAdmin?.modal === "delete-tenant") {
+      window.history.back();
+    } else {
+      setDeletingTenant(null);
+    }
+  }, []);
+
+  const openInspectModal = useCallback(
+    (rec: RentRecordWithTenant) => {
+      setInspectRecord(rec);
+      pushAdminHistory(activeTab, "screenshot");
+    },
+    [activeTab, pushAdminHistory]
+  );
+
+  const closeInspectModal = useCallback(() => {
+    if (window.history.state?.__rentAdmin?.modal === "screenshot") {
+      window.history.back();
+    } else {
+      setInspectRecord(null);
+    }
+  }, []);
+
+  const handleHeaderBack = useCallback(() => {
+    if (tenantModalOpen) {
+      closeTenantModal();
+      return;
+    }
+    if (deletingTenant) {
+      closeDeleteModal();
+      return;
+    }
+    if (inspectRecord) {
+      closeInspectModal();
+      return;
+    }
+    if (window.history.state?.__rentAdmin) {
+      window.history.back();
+      return;
+    }
+    router.push("/");
+  }, [
+    tenantModalOpen,
+    deletingTenant,
+    inspectRecord,
+    closeTenantModal,
+    closeDeleteModal,
+    closeInspectModal,
+    router,
+  ]);
 
   const refreshAll = async () => {
     const res = await fetch("/api/admin/overview", { cache: "no-store" });
@@ -135,7 +276,7 @@ export function AdminDashboardClient({
       showToast(toastMsg, nextStatus === "Rejected" ? "info" : "success");
 
       if (inspectRecord?.id === record.id) {
-        setInspectRecord(null);
+        closeInspectModal();
       }
       await refreshAll();
     } catch (err) {
@@ -167,7 +308,7 @@ export function AdminDashboardClient({
       });
       if (!res.ok) throw new Error("Failed to delete tenant.");
       showToast(`Removed ${tenant.name} (Room ${tenant.room_number}).`, "info");
-      setDeletingTenant(null);
+      closeDeleteModal();
       await refreshAll();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Delete failed.", "error");
@@ -222,7 +363,16 @@ export function AdminDashboardClient({
       {/* Sticky Top Header */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur-md">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 min-h-16 py-2 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={handleHeaderBack}
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shrink-0 cursor-pointer"
+              aria-label="Go back"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back</span>
+            </button>
             <div className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
               <Building2 className="w-5 h-5" />
             </div>
@@ -318,10 +468,7 @@ export function AdminDashboardClient({
 
           <button
             type="button"
-            onClick={() => {
-              setActiveTab("payments");
-              setStatusFilter("Pending Verification");
-            }}
+            onClick={() => navigateTab("payments", "Pending Verification")}
             className="text-left rounded-2xl border border-amber-200 bg-amber-50/40 p-5 shadow-xs hover:bg-amber-50 transition-colors cursor-pointer"
           >
             <div className="flex items-center justify-between">
@@ -342,10 +489,7 @@ export function AdminDashboardClient({
 
           <button
             type="button"
-            onClick={() => {
-              setActiveTab("payments");
-              setStatusFilter("Due");
-            }}
+            onClick={() => navigateTab("payments", "Due")}
             className="text-left rounded-2xl border border-rose-200 bg-rose-50/40 p-5 shadow-xs hover:bg-rose-50 transition-colors cursor-pointer"
           >
             <div className="flex items-center justify-between">
@@ -369,7 +513,7 @@ export function AdminDashboardClient({
         <nav className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
           <button
             type="button"
-            onClick={() => setActiveTab("payments")}
+            onClick={() => navigateTab("payments")}
             className={`min-h-[44px] inline-flex items-center gap-2 rounded-xl px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
               activeTab === "payments"
                 ? "bg-indigo-600 text-white shadow-xs"
@@ -393,7 +537,7 @@ export function AdminDashboardClient({
 
           <button
             type="button"
-            onClick={() => setActiveTab("tenants")}
+            onClick={() => navigateTab("tenants")}
             className={`min-h-[44px] inline-flex items-center gap-2 rounded-xl px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
               activeTab === "tenants"
                 ? "bg-indigo-600 text-white shadow-xs"
@@ -406,7 +550,7 @@ export function AdminDashboardClient({
 
           <button
             type="button"
-            onClick={() => setActiveTab("ledger")}
+            onClick={() => navigateTab("ledger")}
             className={`min-h-[44px] inline-flex items-center gap-2 rounded-xl px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
               activeTab === "ledger"
                 ? "bg-indigo-600 text-white shadow-xs"
@@ -419,7 +563,7 @@ export function AdminDashboardClient({
 
           <button
             type="button"
-            onClick={() => setActiveTab("settings")}
+            onClick={() => navigateTab("settings")}
             className={`min-h-[44px] inline-flex items-center gap-2 rounded-xl px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
               activeTab === "settings"
                 ? "bg-indigo-600 text-white shadow-xs"
@@ -578,7 +722,7 @@ export function AdminDashboardClient({
                               {rec.screenshot_url ? (
                                 <button
                                   type="button"
-                                  onClick={() => setInspectRecord(rec)}
+                                  onClick={() => openInspectModal(rec)}
                                   className="group inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white p-1 pr-2.5 hover:border-indigo-300 cursor-pointer"
                                 >
                                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -724,7 +868,7 @@ export function AdminDashboardClient({
                           {rec.screenshot_url ? (
                             <button
                               type="button"
-                              onClick={() => setInspectRecord(rec)}
+                              onClick={() => openInspectModal(rec)}
                               className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-600 cursor-pointer"
                             >
                               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -821,10 +965,7 @@ export function AdminDashboardClient({
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    setEditingTenant(null);
-                    setTenantModalOpen(true);
-                  }}
+                  onClick={() => openTenantModal(null)}
                   className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 transition-colors cursor-pointer shrink-0"
                 >
                   <Plus className="w-4 h-4" />
@@ -882,10 +1023,7 @@ export function AdminDashboardClient({
                               </Link>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setEditingTenant(t);
-                                  setTenantModalOpen(true);
-                                }}
+                                onClick={() => openTenantModal(t)}
                                 className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 cursor-pointer"
                               >
                                 <Pencil className="w-3.5 h-3.5" />
@@ -893,7 +1031,7 @@ export function AdminDashboardClient({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => setDeletingTenant(t)}
+                                onClick={() => openDeleteModal(t)}
                                 className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -940,17 +1078,14 @@ export function AdminDashboardClient({
                         </Link>
                         <button
                           type="button"
-                          onClick={() => {
-                            setEditingTenant(t);
-                            setTenantModalOpen(true);
-                          }}
+                          onClick={() => openTenantModal(t)}
                           className="min-h-[44px] inline-flex items-center justify-center rounded-xl bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 cursor-pointer"
                         >
                           Edit
                         </button>
                         <button
                           type="button"
-                          onClick={() => setDeletingTenant(t)}
+                          onClick={() => openDeleteModal(t)}
                           className="min-h-[44px] inline-flex items-center justify-center rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 cursor-pointer"
                         >
                           Delete
@@ -985,7 +1120,7 @@ export function AdminDashboardClient({
           key={editingTenant?.id || "new-tenant"}
           isOpen={tenantModalOpen}
           editingTenant={editingTenant}
-          onClose={() => setTenantModalOpen(false)}
+          onClose={closeTenantModal}
           onSaved={refreshAll}
           showToast={showToast}
         />
@@ -993,7 +1128,7 @@ export function AdminDashboardClient({
 
       <DeleteConfirmModal
         tenant={deletingTenant}
-        onClose={() => setDeletingTenant(null)}
+        onClose={closeDeleteModal}
         onConfirm={handleConfirmDeleteTenant}
         loading={deleteLoading}
       />
@@ -1015,7 +1150,7 @@ export function AdminDashboardClient({
               )} • ${inspectRecord.status}`
             : undefined
         }
-        onClose={() => setInspectRecord(null)}
+        onClose={closeInspectModal}
         onApprove={
           inspectRecord && inspectRecord.status !== "Paid / Verified"
             ? () => handleUpdateRecordStatus(inspectRecord, "Paid / Verified")

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
-import { X, Download, ExternalLink, CheckCircle2, XCircle } from "lucide-react";
+import { X, Download, ExternalLink, CheckCircle2, XCircle, ArrowLeft } from "lucide-react";
 
 interface ImageModalProps {
   isOpen: boolean;
@@ -44,15 +44,23 @@ export function ImageModal({
         className="relative w-[95vw] max-w-lg max-h-[90vh] flex flex-col rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 sm:px-5 py-3.5 shrink-0">
-          <div className="min-w-0">
-            <h3 className="text-base font-semibold text-slate-900 truncate">{title}</h3>
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-3 sm:px-5 py-3 shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back
+          </button>
+          <div className="min-w-0 flex-1 text-center sm:text-left">
+            <h3 className="text-sm sm:text-base font-semibold text-slate-900 truncate">{title}</h3>
             {subtitle && <p className="text-xs text-slate-500 mt-0.5 truncate">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors cursor-pointer"
             aria-label="Close modal"
           >
             <X className="w-5 h-5" />
